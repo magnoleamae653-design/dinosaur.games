@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dinosaur Game</title>
+
+<style>
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 16px;
+    background: #edf3e7;
+    color: #244832;
+    font-family: Arial, sans-serif;
+  }
+
+  main {
+    width: min(100%, 850px);
+    padding: 24px;
+    text-align: center;
+    background: white;
+    border-radius: 20px;
+    box-shadow: 0 12px 35px #24483220;
+  }
+
+  h1 {
+    margin: 0 0 10px;
+  }
+
+  p {
+    line-height: 1.5;
+  }
+
+  .scores {
+    display: flex;
+    justify-content: center;
+    gap: 30px;
+    margin: 20px 0;
+    font-weight: bold;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    background: #eaf5df;
+    border: 2px solid #a9bd98;
+    border-radius: 12px;
+    touch-action: manipulation;
+  }
+
+  button {
+    margin: 6px;
+    padding: 12px 20px;
+    border: none;
+    border-radius: 8px;
+    background: #2d673e;
+    color: white;
+    font-size: 16px;
+    cursor: pointer;
+  }
+
+  button:hover {
+    background: #214e2e;
+  }
+
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  button:focus-visible {
+    outline: 3px solid #e6ae43;
+    outline-offset: 3px;
+  }
+
+  #status {
+    min-height: 24px;
+  }
+</style>
+</head>
+
+<body>
+<main>
+  <h1>🦖 Dinosaur Game</h1>
+  <p>Jump over the cacti and beat your best score!</p>
+
+  <div class="scores">
+    <span>Score: <span id="score">0</span></span>
+    <span>Best: <span id="best">0</span></span>
+  </div>
+
+  <canvas
+    id="game"
+    width="800"
+    height="300"
+    tabindex="0"
+    aria-label="Dinosaur game. Press Space or Up Arrow to jump."
+  ></canvas>
+
+  <p id="status" role="status">Click Start to play.</p>
+
+  <button id="start" type="button">Start Game</button>
+  <button id="pause" type="button" disabled>Pause</button>
+
+  <p>Space / ↑ / Tap = Jump &nbsp; | &nbsp; P = Pause</p>
+</main>
+
+<script>
+"use strict";
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const scoreLabel = document.getElementById("score");
+const bestLabel = document.getElementById("best");
+const statusLabel = document.getElementById("status");
+const startButton = document.getElementById("start");
+const pauseButton = document.getElementById("pause");
+
+const groundY = 245;
+
+let dino;
+let obstacles = [];
+let score = 0;
+let best = 0;
+let speed = 320;
+let spawnTimer = 1.5;
+let distance = 0;
+let animationTime = 0;
+let lastTime = null;
+let state = "ready";
+
+try {
+  const savedBest = Number(localStorage.getItem("dinosaur-best"));
+
+  if (Number.isFinite(savedBest) && savedBest > 0) {
+    best = Math.floor(savedBest);
+  }
+} catch {
+  // The game also works when browser storage is unavailable.
+}
+
+bestLabel.textContent = best;
+
+function resetGame() {
+  dino = {
+    x: 75,
+    y: groundY - 52,
+    width: 46,
+    height: 52,
+    velocityY: 0
+  };
+
+  obstacles = [];
+  score = 0;
+  speed = 320;
+  spawnTimer = 1.5;
+  distance = 0;
+  animationTime = 0;
+  lastTime = null;
+
+  scoreLabel.textContent = score;
+}
+
+function startGame() {
+  resetGame();
+
+  state = "running";
+
+  statusLabel.textContent = "Jump over the cacti!";
+  startButton.textContent = "Restart";
+  pauseButton.textContent = "Pause";
+  pauseButton.disabled = false;
+}
+
+function jump() {
+  if (state === "ready" || state === "over") {
+    startGame();
+  }
+
+  const onGround = dino.y >= groundY - dino.height;
+
+  if (state === "running" && onGround) {
+    dino.velocityY = -620;
+  }
+}
+
+function togglePause() {
+  if (state === "running") {
+    state = "paused";
+    pauseButton.textContent = "Resume";
+    statusLabel.textContent = "Game paused.";
+  } else if (state === "paused") {
+    state = "running";
+    lastTime = null;
+    pauseButton.textContent = "Pause";
+    statusLabel.textContent = "Jump over the cacti!";
+  }
+}
+
+function gameOver() {
+  state = "over";
+
+  statusLabel.textContent = "Game over! Press Restart or Space.";
+  startButton.textContent = "Restart";
+  pauseButton.disabled = true;
+
+  if (score > best) {
+    best = score;
+    bestLabel.textContent = best;
+
+    try {
+      localStorage.setItem("dinosaur-best", String(best));
+    } catch {
+      // Saving is optional.
+    }
+  }
+}
+
+function update(dt) {
+  animationTime += dt;
+  speed = Math.min(speed + dt * 5, 600);
+  distance += speed * dt;
+
+  // Jump physics.
+  dino.velocityY += 1700 * dt;
+  dino.y += dino.velocityY * dt;
+
+  if (dino.y >= groundY - dino.height) {
+    dino.y = groundY - dino.height;
+    dino.velocityY = 0;
+  }
+
+  // Create obstacles with enough space between them.
+  spawnTimer -= dt;
+
+  if (spawnTimer <= 0) {
+    obstacles.push({
+      x: canvas.width + 30,
+      width: 22,
+      height: 36 + Math.random() * 16,
+      counted: false
+    });
+
+    spawnTimer = 1.25 + Math.random() * 0.65;
+  }
+
+  for (const cactus of obstacles) {
+    cactus.x -= speed * dt;
+
+    if (!cactus.counted &&
+        cactus.x + cactus.width < dino.x) {
+      cactus.counted = true;
+      score++;
+      scoreLabel.textContent = score;
+    }
+
+    // Slightly smaller collision area makes jumping forgiving.
+    const collision =
+      dino.x + 7 < cactus.x + cactus.width &&
+      dino.x + dino.width - 5 > cactus.x &&
+      dino.y + dino.height - 3 >
+        groundY - cactus.height + 4;
+
+    if (collision) {
+      gameOver();
+      break;
+    }
+  }
+
+  obstacles = obstacles.filter(
+    cactus => cactus.x + cactus.width > -20
+  );
+}
+
+function rectangle(x, y, width, height, color) {
+  ctx.fillStyle = color;
+  ctx.fillRect(
+    Math.round(x),
+    Math.round(y),
+    width,
+    height
+  );
+}
+
+function drawDinosaur() {
+  const x = dino.x;
+  const y = dino.y;
+  const green = "#285b36";
+
+  const running =
+    state === "running" && dino.velocityY === 0;
+
+  const step = running
+    ? Math.floor(animationTime * 12) % 2
+    : 0;
+
+  // Head, neck, body, and tail.
+  rectangle(x + 19, y, 28, 23, green);
+  rectangle(x + 12, y + 19, 25, 24, green);
+  rectangle(x + 4, y + 26, 23, 15, green);
+  rectangle(x - 6, y + 20, 12, 12, green);
+  rectangle(x - 12, y + 14, 6, 10, green);
+
+  // Small arm.
+  rectangle(x + 33, y + 29, 12, 5, green);
+  rectangle(x + 41, y + 32, 4, 7, green);
+
+  // Legs.
+  rectangle(x + 12, y + 40, 8, step ? 7 : 12, green);
+  rectangle(x + 28, y + 40, 8, step ? 12 : 7, green);
+
+  // Feet.
+  rectangle(x + 12, y + (step ? 44 : 49), 13, 3, green);
+  rectangle(x + 28, y + (step ? 49 : 44), 13, 3, green);
+
+  // Eye and mouth.
+  rectangle(x + 36, y + 6, 4, 4, "#ffffff");
+  rectangle(x + 35, y + 17, 12, 3, "#eaf5df");
+}
+
+function drawCactus(cactus) {
+  const x = cactus.x;
+  const y = groundY - cactus.height;
+  const green = "#568447";
+
+  rectangle(x, y, cactus.width, cactus.height, green);
+
+  rectangle(x - 10, y + 14, 10, 7, green);
+  rectangle(x - 12, y + 6, 5, 15, green);
+
+  rectangle(x + cactus.width, y + 23, 10, 7, green);
+  rectangle(x + cactus.width + 6, y + 13, 5, 17, green);
+
+  rectangle(x + 5, y + 5, 3, cactus.height - 5, "#80a166");
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  rectangle(0, 0, canvas.width, canvas.height, "#eaf5df");
+
+  // Sun.
+  ctx.fillStyle = "#f4cb68";
+  ctx.beginPath();
+  ctx.arc(680, 60, 27, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Moving clouds.
+  for (let i = 0; i < 4; i++) {
+    const x =
+      ((i * 250 - distance * 0.12) % 1000 + 1000) %
+      1000 - 100;
+
+    const y = 55 + (i % 2) * 35;
+
+    rectangle(x, y, 70, 9, "#ffffff");
+    rectangle(x + 16, y - 10, 35, 12, "#ffffff");
+  }
+
+  // Ground.
+  rectangle(0, groundY, canvas.width, 3, "#7a9567");
+
+  for (let i = 0; i < 25; i++) {
+    const x =
+      ((i * 37 - distance) % 900 + 900) % 900;
+
+    rectangle(
+      x,
+      groundY + 14 + (i % 3) * 10,
+      10,
+      2,
+      "#b6c9a6"
+    );
+  }
+
+  for (const cactus of obstacles) {
+    drawCactus(cactus);
+  }
+
+  drawDinosaur();
+
+  if (state !== "running") {
+    ctx.fillStyle = "rgba(234, 245, 223, 0.94)";
+    ctx.fillRect(200, 85, 400, 95);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#244832";
+    ctx.font = "bold 28px Arial";
+
+    let title = "Ready to Run?";
+
+    if (state === "paused") title = "Paused";
+    if (state === "over") title = "Game Over!";
+
+    ctx.fillText(title, 400, 123);
+
+    ctx.font = "16px Arial";
+    ctx.fillText(
+      state === "paused"
+        ? "Press P or Resume to continue"
+        : "Press Space or tap to play",
+      400,
+      155
+    );
+  }
+}
+
+// Only one animation loop runs, even after restarting.
+function frame(time) {
+  const dt = lastTime === null
+    ? 0
+    : Math.min((time - lastTime) / 1000, 0.025);
+
+  lastTime = time;
+
+  if (state === "running") {
+    update(dt);
+  }
+
+  draw();
+  requestAnimationFrame(frame);
+}
+
+document.addEventListener("keydown", event => {
+  // Let keyboard users activate focused buttons normally.
+  if (event.target instanceof HTMLElement &&
+      event.target.closest("button, input, textarea, select")) {
+    return;
+  }
+
+  if (["Space", "ArrowUp", "KeyP"].includes(event.code)) {
+    event.preventDefault();
+
+    if (event.repeat) return;
+
+    if (event.code === "KeyP") {
+      togglePause();
+    } else {
+      jump();
+    }
+  }
+});
+
+canvas.addEventListener("pointerdown", () => {
+  canvas.focus({ preventScroll: true });
+  jump();
+});
+
+startButton.addEventListener("click", startGame);
+pauseButton.addEventListener("click", togglePause);
+
+// Pause automatically when switching tabs.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && state === "running") {
+    togglePause();
+  }
+});
+
+resetGame();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
